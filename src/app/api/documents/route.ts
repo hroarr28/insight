@@ -1,72 +1,75 @@
 import { NextResponse } from "next/server";
+import { demoMutationMessage, resolveAppMode } from "@/lib/app-mode";
+import { safeLog, STORAGE_UNAVAILABLE } from "@/lib/config-status";
+import { jsonError } from "@/lib/http";
+import { demoCatalog } from "@/lib/replay-data";
+import { guardAdmin, guardStorageConfig, validateDocumentId } from "@/lib/request-guards";
 import { supabaseAdmin } from "@/lib/supabase";
-import { validateDocumentId } from "@/lib/validation";
 
 export async function GET() {
   try {
+    if (resolveAppMode() === "demo") {
+      return NextResponse.json(demoCatalog());
+    }
+    const missing = guardStorageConfig();
+    if (missing) return missing;
+
     const { data, error } = await supabaseAdmin
       .from("documents")
       .select("id, name, file_type, chunk_count, created_at")
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.error("Documents fetch error:", error);
-      return NextResponse.json(
-        { error: "Failed to fetch documents." },
-        { status: 500 }
-      );
+      safeLog("Documents fetch", error);
+      return jsonError(STORAGE_UNAVAILABLE, 503);
     }
 
-    return NextResponse.json({ documents: data || [] });
+    return NextResponse.json({ documents: data || [], demo: false });
   } catch (error) {
-    console.error("Documents error:", error);
-    return NextResponse.json(
-      { error: "Internal server error." },
-      { status: 500 }
-    );
+    safeLog("Documents", error);
+    return jsonError("Document storage is unavailable.", 503);
   }
 }
 
 export async function DELETE(request: Request) {
   try {
+    if (resolveAppMode() === "demo") {
+      return jsonError(demoMutationMessage("delete"), 403);
+    }
+    const denied = guardAdmin(request);
+    if (denied) return denied;
+
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json({ error: "Request body must be JSON." }, { status: 400 });
+      return jsonError("Request body must be JSON.", 400);
     }
+    const id = validateDocumentId(
+      body && typeof body === "object" && !Array.isArray(body)
+        ? (body as { id?: unknown }).id
+        : undefined
+    );
+    if (!id) return jsonError("A valid document id is required.", 400);
 
-    const parsed = validateDocumentId(body);
-    if (!parsed.ok) {
-      return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-    }
-    const id = parsed.value;
-
-    // Delete chunks first (FK), then document
-    await supabaseAdmin
+    const { error: chunkError } = await supabaseAdmin
       .from("document_chunks")
       .delete()
       .eq("document_id", id);
+    if (chunkError) {
+      safeLog("Delete chunks", chunkError);
+      return jsonError("Failed to delete document.", 500);
+    }
 
-    const { error } = await supabaseAdmin
-      .from("documents")
-      .delete()
-      .eq("id", id);
-
+    const { error } = await supabaseAdmin.from("documents").delete().eq("id", id);
     if (error) {
-      console.error("Delete error:", error);
-      return NextResponse.json(
-        { error: "Failed to delete document." },
-        { status: 500 }
-      );
+      safeLog("Delete document", error);
+      return jsonError("Failed to delete document.", 500);
     }
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Delete error:", error);
-    return NextResponse.json(
-      { error: "Internal server error." },
-      { status: 500 }
-    );
+    safeLog("Delete", error);
+    return jsonError("Failed to delete document.", 500);
   }
 }

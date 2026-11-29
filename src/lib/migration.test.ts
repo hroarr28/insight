@@ -6,7 +6,7 @@ const migrations = path.join(process.cwd(), "supabase/migrations");
 
 describe("hybrid search migration", () => {
   const original = readFileSync(path.join(migrations, "001_initial_schema.sql"), "utf8");
-  const hybrid = readFileSync(path.join(migrations, "002_hybrid_full_text.sql"), "utf8");
+  const hybrid = readFileSync(path.join(migrations, "003_hybrid_full_text.sql"), "utf8");
 
   it("leaves the vector function in the original migration", () => {
     expect(original).toContain("create or replace function match_documents");

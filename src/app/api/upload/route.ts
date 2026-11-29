@@ -1,14 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
+import { demoMutationMessage, liveConfigurationError, liveProvider, resolveAppMode } from "@/lib/app-mode";
+import { safeLog } from "@/lib/config-status";
+import { jsonError } from "@/lib/http";
 import { supabaseAdmin } from "@/lib/supabase";
 import { chunkText, extractTextFromPDF } from "@/lib/chunker";
 import { generateEmbeddings } from "@/lib/embeddings";
 import { assertDatabaseEmbeddingDimensions, EmbeddingDimensionError } from "@/lib/providers/config";
+import {
+  guardBodySize,
+  guardStorageConfig,
+  guardUploadRate,
+  MAX_UPLOAD_BYTES,
+} from "@/lib/request-guards";
+import { enforceDemoSpend } from "@/lib/spend-cap";
+import { consumeDemoCall } from "@/lib/spend-store";
 import { validateUploadFile } from "@/lib/validation";
 
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
+    if (resolveAppMode() === "demo") {
+      return jsonError(demoMutationMessage("upload"), 403);
+    }
+    const oversized = guardBodySize(request, MAX_UPLOAD_BYTES + 1024 * 1024);
+    if (oversized) return oversized;
+    const limited = guardUploadRate(request);
+    if (limited) return limited;
+    const liveError = liveConfigurationError();
+    if (liveError) return jsonError(liveError, 503);
+    const storage = guardStorageConfig();
+    if (storage) return storage;
+    if (liveProvider() === "openai") {
+      const spend = await enforceDemoSpend(process.env, consumeDemoCall);
+      if (!spend.ok) {
+        return jsonError(spend.error ?? "Request refused.", spend.status ?? 503);
+      }
+    }
+
     const formData = await request.formData();
     const uploaded = formData.get("file");
     if (!(uploaded instanceof File)) {
@@ -26,7 +55,6 @@ export async function POST(request: NextRequest) {
 
     const file = uploaded;
 
-    // Extract text
     const buffer = Buffer.from(await file.arrayBuffer());
     let text: string;
 
@@ -45,7 +73,6 @@ export async function POST(request: NextRequest) {
 
     assertDatabaseEmbeddingDimensions();
 
-    // Chunk the text
     const chunks = chunkText(text);
 
     if (chunks.length === 0) {
@@ -55,12 +82,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Generate embeddings for all chunks
     const embeddings = await generateEmbeddings(
       chunks.map((c) => c.content)
     );
 
-    // Insert document record
     const { data: doc, error: docError } = await supabaseAdmin
       .from("documents")
       .insert({
@@ -72,14 +97,13 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (docError || !doc) {
-      console.error("Document insert error:", docError);
+      safeLog("Document insert", docError);
       return NextResponse.json(
         { error: "Failed to save document." },
         { status: 500 }
       );
     }
 
-    // Insert chunks with embeddings
     const chunkRows = chunks.map((chunk, i) => ({
       document_id: doc.id,
       content: chunk.content,
@@ -88,7 +112,6 @@ export async function POST(request: NextRequest) {
       embedding: JSON.stringify(embeddings[i]),
     }));
 
-    // Insert in batches of 20
     for (let i = 0; i < chunkRows.length; i += 20) {
       const batch = chunkRows.slice(i, i + 20);
       const { error: chunkError } = await supabaseAdmin
@@ -96,8 +119,7 @@ export async function POST(request: NextRequest) {
         .insert(batch);
 
       if (chunkError) {
-        console.error("Chunk insert error:", chunkError);
-        // Clean up the document if chunks fail
+        safeLog("Chunk insert", chunkError);
         await supabaseAdmin.from("documents").delete().eq("id", doc.id);
         return NextResponse.json(
           { error: "Failed to process document chunks." },
@@ -115,7 +137,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof EmbeddingDimensionError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    console.error("Upload error:", error instanceof Error ? error.message : "unknown error");
+    safeLog("Upload", error);
     return NextResponse.json(
       { error: "Internal server error." },
       { status: 500 }
