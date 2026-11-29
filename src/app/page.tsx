@@ -23,6 +23,17 @@ import {
 import { FICTIONAL_SAMPLE_NOTE } from "@/lib/sample-plan";
 import type { Document, Message, SearchResult } from "@/lib/types";
 
+function decodeSources(header: string): SearchResult[] {
+  try {
+    const binary = atob(header);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 const RECORDED_LABEL =
   "Recorded from local Gemma 4. Live mode runs locally via Ollama.";
 
@@ -160,13 +171,7 @@ export default function Home() {
 
       let sources: SearchResult[] = [];
       const sourcesHeader = res.headers.get("X-Sources");
-      if (sourcesHeader) {
-        try {
-          sources = JSON.parse(atob(sourcesHeader));
-        } catch {
-          // Ignore parse errors
-        }
-      }
+      if (sourcesHeader) sources = decodeSources(sourcesHeader);
       const recorded = res.headers.get("x-demo-recorded") === "true";
 
       const assistantMessage: Message = {
@@ -372,7 +377,7 @@ export default function Home() {
           <p className="text-[10px] text-zinc-600 leading-relaxed">
             {demo?.demo
               ? "Answers are retrieved from the fictional sample documents. Live mode uses Ollama on your machine."
-              : "RAG pipeline: pdf-parse + chunking + embeddings + pgvector + a grounded chat model"}
+              : "Live hybrid RAG: pgvector + Postgres full text, fused with reciprocal rank fusion. Optional rerank stays off unless configured."}
           </p>
         </div>
       </aside>
@@ -553,7 +558,9 @@ export default function Home() {
                                 </span>
                               )}
                               <span className="text-zinc-600 sm:ml-auto">
-                                {(source.similarity * 100).toFixed(0)}% match
+                                {source.similarity != null
+                                  ? `${(source.similarity * 100).toFixed(0)}% match`
+                                  : "keyword"}
                               </span>
                             </div>
                             <p className="whitespace-pre-wrap break-words leading-relaxed text-zinc-400">

@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
-import { openai } from "@ai-sdk/openai";
 import { streamText } from "ai";
 import { liveConfigurationError, liveProvider, resolveAppMode } from "@/lib/app-mode";
 import { safeLog } from "@/lib/config-status";
-import { buildSystemPrompt, formatContext } from "@/lib/grounding";
+import { buildSystemPrompt } from "@/lib/grounding";
 import { jsonError } from "@/lib/http";
-import { ollamaChat, ollamaSettings } from "@/lib/ollama-client";
+import { chatLanguageModel } from "@/lib/providers";
+import { EmbeddingDimensionError } from "@/lib/providers/config";
 import { playbackFor } from "@/lib/replay";
 import { currentReplay, demoBanner } from "@/lib/replay-data";
+import { resolveRetrievalMode } from "@/lib/retrieval";
 import {
   guardAskRate,
   guardBodySize,
@@ -15,10 +16,9 @@ import {
   MAX_JSON_BYTES,
   validateQuestionInput,
 } from "@/lib/request-guards";
+import { retrieveForApp } from "@/lib/search-documents";
 import { enforceDemoSpend } from "@/lib/spend-cap";
 import { consumeDemoCall } from "@/lib/spend-store";
-import { supabaseAdmin } from "@/lib/supabase";
-import { generateEmbedding } from "@/lib/embeddings";
 import { textStream } from "@/lib/text-stream";
 
 export const maxDuration = 30;
@@ -71,58 +71,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const queryEmbedding = await generateEmbedding(parsed.question);
-    const { data: chunks, error } = await supabaseAdmin.rpc("match_documents", {
-      query_embedding: JSON.stringify(queryEmbedding),
-      match_threshold: 0.3,
-      match_count: 6,
-    });
-    if (error) {
-      safeLog("Ask search", error);
-      return jsonError("Failed to search documents.", 503);
-    }
-
-    const rows = (chunks ?? []) as {
-      content: string;
-      heading: string | null;
-      document_name: string;
-      chunk_index: number;
-      similarity: number;
-    }[];
-    const context = formatContext(rows);
-    const sources = rows.map((row) => ({
-      content: row.content,
-      heading: row.heading,
-      document_name: row.document_name,
-      chunk_index: row.chunk_index,
-      similarity: row.similarity,
-    }));
-    const sourcesHeader = Buffer.from(JSON.stringify(sources)).toString("base64");
-
-    if (liveProvider() === "ollama") {
-      const settings = ollamaSettings();
-      const text = await ollamaChat(settings, {
-        system: buildSystemPrompt(context),
-        prompt: parsed.question,
-      });
-      return new Response(textStream(text), {
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-          "cache-control": "no-store",
-          "x-sources": sourcesHeader,
-        },
-      });
-    }
+    const { results, context } = await retrieveForApp(
+      parsed.question,
+      6,
+      resolveRetrievalMode(process.env.RETRIEVAL_MODE)
+    );
+    const sourcesHeader = Buffer.from(JSON.stringify(results)).toString("base64");
 
     const result = streamText({
-      model: openai("gpt-4o-mini"),
+      model: chatLanguageModel(),
       system: buildSystemPrompt(context),
       messages: [...parsed.history, { role: "user" as const, content: parsed.question }],
     });
     const response = result.toTextStreamResponse();
+    response.headers.set("cache-control", "no-store");
     response.headers.set("x-sources", sourcesHeader);
     return response;
   } catch (error) {
+    if (error instanceof EmbeddingDimensionError) return jsonError(error.message, 400);
     safeLog("Ask", error);
     return jsonError("Internal server error.", 500);
   }

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { liveConfigurationError, liveProvider, resolveAppMode } from "@/lib/app-mode";
 import { safeLog } from "@/lib/config-status";
 import { jsonError } from "@/lib/http";
+import { EmbeddingDimensionError } from "@/lib/providers/config";
 import { normalizeQuestion, playbackFor } from "@/lib/replay";
 import { currentReplay } from "@/lib/replay-data";
+import { resolveRetrievalMode } from "@/lib/retrieval";
 import {
   guardBodySize,
   guardSearchRate,
@@ -11,11 +13,10 @@ import {
   MAX_JSON_BYTES,
   validateSearchInput,
 } from "@/lib/request-guards";
+import { retrieveForApp } from "@/lib/search-documents";
 import { enforceDemoSpend } from "@/lib/spend-cap";
 import { consumeDemoCall } from "@/lib/spend-store";
-import { supabaseAdmin } from "@/lib/supabase";
-import { generateEmbedding } from "@/lib/embeddings";
-import type { SearchResult } from "@/lib/types";
+import type { RetrievalMode } from "@/lib/types";
 
 export async function POST(request: NextRequest) {
   try {
@@ -55,34 +56,19 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const queryEmbedding = await generateEmbedding(parsed.query);
-    const { data, error } = await supabaseAdmin.rpc("match_documents", {
-      query_embedding: JSON.stringify(queryEmbedding),
-      match_threshold: 0.3,
-      match_count: parsed.limit,
-    });
-    if (error) {
-      safeLog("Search", error);
-      return jsonError("Search failed.", 503);
+    let mode: RetrievalMode = resolveRetrievalMode(process.env.RETRIEVAL_MODE);
+    if (body && typeof body === "object" && !Array.isArray(body) && "mode" in body) {
+      const requested = (body as { mode?: unknown }).mode;
+      if (requested !== "vector" && requested !== "hybrid" && requested !== "hybrid-rerank") {
+        return jsonError("Mode must be vector, hybrid, or hybrid-rerank.", 400);
+      }
+      mode = requested;
     }
 
-    const results: SearchResult[] = (data || []).map(
-      (row: {
-        content: string;
-        heading: string | null;
-        document_name: string;
-        chunk_index: number;
-        similarity: number;
-      }) => ({
-        content: row.content,
-        heading: row.heading,
-        document_name: row.document_name,
-        chunk_index: row.chunk_index,
-        similarity: row.similarity,
-      })
-    );
+    const { results } = await retrieveForApp(parsed.query, parsed.limit, mode);
     return NextResponse.json({ results });
   } catch (error) {
+    if (error instanceof EmbeddingDimensionError) return jsonError(error.message, 400);
     safeLog("Search", error);
     return jsonError("Internal server error.", 500);
   }
