@@ -1,0 +1,264 @@
+{
+  "mode": "local-ollama",
+  "live": false,
+  "generated_at": "2026-11-29T20:49:54.391Z",
+  "date": "2026-11-29",
+  "hardware": "Apple M4 Pro, 64 GB RAM, darwin/arm64",
+  "models": {
+    "chat": "gemma4:31b",
+    "embed": "embeddinggemma",
+    "embedding_dimensions": 768,
+    "reranker": "gemma4:31b",
+    "judge": "gemma4:31b"
+  },
+  "note": "Local Ollama run. Chat, reranking, and the faithfulness judge use gemma4:31b.  Chat, reranking, and the faithfulness judge use the base model gemma4:31b with options.num_ctx=16384. Embeddings use embeddinggemma (768 dimensions), not text-embedding-3-small, and nothing is written to Supabase. The vector leg is in-process cosine top-k with no 0.3 floor. That floor in match_documents was chosen for OpenAI cosine scores and does not transfer to this model. The keyword leg ORs at most 40 lightly stemmed lexemes and ranks them with BM25 (k1 = 1.2, b = 0.75). Postgres search_documents_fts uses the english snowball stemmer, ts_rank_cd, and heading weight A against body weight B. Fusion is the same reciprocal rank fusion with k = 60. The local judge is weaker than a held-out judge: it is the same model that wrote the answer, so it shares that model's blind spots.",
+  "embedder": "ollama:embeddinggemma",
+  "full_text": "in-memory-bm25-or-lexemes",
+  "reranker": "ollama:gemma4:31b",
+  "judge": {
+    "name": "ollama:gemma4:31b",
+    "prompt": "You are a strict faithfulness judge for a retrieval-augmented answer.\n\nYou are given a question, an answer, and the passages the answer cites. Decide whether every factual claim in the answer is entailed by those passages.\n\nRules:\n- Use only the cited passages. Do not use outside knowledge.\n- A claim is supported only when the passages entail it, not when it is merely on the same topic.\n- Citation markers such as [Source N] are not claims.\n- If the answer says the documents do not contain the answer, and it does not add a factual claim, it is faithful.\n- Unsupported, contradicted, or more specific claims fail.\n\nReturn JSON only:\n{\"faithful\": false, \"unsupported_claims\": [\"claim that is not entailed\"]}",
+    "limits": [
+      "The live judge is gpt-4o-mini, the same family as the answer model, so the two can share a blind spot.",
+      "The verdict is binary. A mostly supported answer fails if one claim is unsupported.",
+      "The judge sees only the passages the answer cites. It does not check that [Source N] points at the right passage. That is citation accuracy.",
+      "The verdict moves when the prompt changes. The prompt above is the one the harness sends.",
+      "The offline judge is a lexical heuristic, not the model. A sentence passes when any contiguous 6-word span appears in the cited text, so a true clause joined to a false one in the same sentence can pass.",
+      "The offline heuristic only recognises two abstention sentences: the extractive fallback, and \"The documents do not contain enough information to answer.\" Other wordings are judged as ordinary claims."
+    ]
+  },
+  "ranking_depth": 20,
+  "answer_sources": 6,
+  "rrf_k": 60,
+  "vector_threshold": 0,
+  "questions": 42,
+  "definitions": {
+    "recall_at_k": "Macro-average of |relevant chunks in the top k| / |relevant chunks|. A chunk is relevant when its heading or content contains any gold quote. Overlap can put one quote in two chunks; both count.",
+    "mrr": "Macro-average of 1/rank of the first relevant chunk. The rank is missing, and the score is 0, when no relevant chunk appears in the ranking (depth 20).",
+    "citation_accuracy": "Macro-average of (cited chunks that are relevant) / (unique [Source N] markers). A marker that does not point at a shown passage counts as wrong. An answer with no citations scores 0. Source numbers refer to the six passages the answerer saw.",
+    "faithfulness": "Macro-average of a binary verdict that every claim is entailed by the cited passages. Questions whose judge call failed are left out of the average. The judge name, prompt, and limits are on this report."
+  },
+  "judge_controls": {
+    "accuracy": 1,
+    "n": 6,
+    "errors": 0
+  },
+  "results": [
+    {
+      "chunking": "paragraph-500-50",
+      "retriever": "vector",
+      "chunks": 307,
+      "n": 42,
+      "recall_at_1": 0.2761904761904762,
+      "recall_at_5": 0.7904761904761906,
+      "mrr": 0.6129651860744297,
+      "faithfulness": 0.5853658536585366,
+      "citation_accuracy": 0.47619047619047616,
+      "judge_errors": 1,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.8,
+          "mrr": 0.5450560224089636
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.7666666666666666,
+          "mrr": 0.7827380952380952
+        }
+      }
+    },
+    {
+      "chunking": "paragraph-500-50",
+      "retriever": "hybrid",
+      "chunks": 307,
+      "n": 42,
+      "recall_at_1": 0.4964285714285714,
+      "recall_at_5": 0.8301587301587302,
+      "mrr": 0.7908033973823448,
+      "faithfulness": 0.5853658536585366,
+      "citation_accuracy": 0.5119047619047619,
+      "judge_errors": 1,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.8388888888888889,
+          "mrr": 0.7367543859649122
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.8083333333333332,
+          "mrr": 0.9259259259259259
+        }
+      }
+    },
+    {
+      "chunking": "paragraph-500-50",
+      "retriever": "hybrid-rerank",
+      "chunks": 307,
+      "n": 42,
+      "recall_at_1": 0.6630952380952381,
+      "recall_at_5": 0.9333333333333333,
+      "mrr": 0.9642857142857143,
+      "faithfulness": 0.4146341463414634,
+      "citation_accuracy": 0.4642857142857143,
+      "judge_errors": 1,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.9444444444444445,
+          "mrr": 0.95
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.9055555555555556,
+          "mrr": 1
+        }
+      }
+    },
+    {
+      "chunking": "paragraph-1000-100",
+      "retriever": "vector",
+      "chunks": 222,
+      "n": 42,
+      "recall_at_1": 0.41507936507936516,
+      "recall_at_5": 0.800793650793651,
+      "mrr": 0.7540446986875557,
+      "faithfulness": 0.525,
+      "citation_accuracy": 0.47619047619047616,
+      "judge_errors": 2,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.8500000000000001,
+          "mrr": 0.7366810966810965
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.6777777777777777,
+          "mrr": 0.7974537037037037
+        }
+      }
+    },
+    {
+      "chunking": "paragraph-1000-100",
+      "retriever": "hybrid",
+      "chunks": 222,
+      "n": 42,
+      "recall_at_1": 0.47063492063492063,
+      "recall_at_5": 0.8539682539682539,
+      "mrr": 0.8149281934996221,
+      "faithfulness": 0.45,
+      "citation_accuracy": 0.5,
+      "judge_errors": 2,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.85,
+          "mrr": 0.7742328042328043
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.8638888888888889,
+          "mrr": 0.9166666666666666
+        }
+      }
+    },
+    {
+      "chunking": "paragraph-1000-100",
+      "retriever": "hybrid-rerank",
+      "chunks": 222,
+      "n": 42,
+      "recall_at_1": 0.6293650793650792,
+      "recall_at_5": 0.965079365079365,
+      "mrr": 0.9880952380952381,
+      "faithfulness": 0.36585365853658536,
+      "citation_accuracy": 0.4523809523809524,
+      "judge_errors": 1,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.9777777777777779,
+          "mrr": 0.9833333333333333
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.9333333333333332,
+          "mrr": 1
+        }
+      }
+    },
+    {
+      "chunking": "heading-aware",
+      "retriever": "vector",
+      "chunks": 309,
+      "n": 42,
+      "recall_at_1": 0.35714285714285715,
+      "recall_at_5": 0.8095238095238095,
+      "mrr": 0.6414965986394557,
+      "faithfulness": 0.5714285714285714,
+      "citation_accuracy": 0.5357142857142857,
+      "judge_errors": 0,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.8,
+          "mrr": 0.633095238095238
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.8333333333333334,
+          "mrr": 0.6625
+        }
+      }
+    },
+    {
+      "chunking": "heading-aware",
+      "retriever": "hybrid",
+      "chunks": 309,
+      "n": 42,
+      "recall_at_1": 0.43452380952380953,
+      "recall_at_5": 0.8214285714285714,
+      "mrr": 0.7172902494331065,
+      "faithfulness": 0.5714285714285714,
+      "citation_accuracy": 0.5158730158730158,
+      "judge_errors": 0,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.8222222222222223,
+          "mrr": 0.7344444444444443
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.8194444444444443,
+          "mrr": 0.674404761904762
+        }
+      }
+    },
+    {
+      "chunking": "heading-aware",
+      "retriever": "hybrid-rerank",
+      "chunks": 309,
+      "n": 42,
+      "recall_at_1": 0.6964285714285714,
+      "recall_at_5": 0.9642857142857143,
+      "mrr": 0.984126984126984,
+      "faithfulness": 0.5365853658536586,
+      "citation_accuracy": 0.5753968253968255,
+      "judge_errors": 1,
+      "by_kind": {
+        "paraphrase": {
+          "n": 30,
+          "recall_at_5": 0.9777777777777779,
+          "mrr": 0.9777777777777777
+        },
+        "lexical": {
+          "n": 12,
+          "recall_at_5": 0.9305555555555557,
+          "mrr": 1
+        }
+      }
+    }
+  ]
+}

@@ -155,21 +155,23 @@ The command writes `eval/results/local.json` and `eval/results/local.md`, labell
 
 ### Local Ollama run
 
-This table has not been filled from a completed `npm run eval:local` run. The cells below are placeholders, not measurements.
+One local run on 29–30 November 2026, on an Apple M4 Pro with 64 GB of memory. Chat, reranking, and the faithfulness judge used `gemma4:31b` with `num_ctx` 16384. Embeddings used `embeddinggemma` (768 dimensions). The question set has 42 items. Judge control accuracy was 1.000 on 6 labelled controls. The local judge is the same model that wrote the answers.
+
+The strongest row is heading-aware chunking with hybrid-rerank.
 
 | Chunking | Retriever | Recall@1 | Recall@5 | MRR | Faithfulness | Citation accuracy |
-| --- | --- | --- | --- | --- | --- | --- |
-| paragraph-500-50 | vector | pending local run | pending local run | pending local run | pending local run | pending local run |
-| paragraph-500-50 | hybrid | pending local run | pending local run | pending local run | pending local run | pending local run |
-| paragraph-500-50 | hybrid-rerank | pending local run | pending local run | pending local run | pending local run | pending local run |
-| paragraph-1000-100 | vector | pending local run | pending local run | pending local run | pending local run | pending local run |
-| paragraph-1000-100 | hybrid | pending local run | pending local run | pending local run | pending local run | pending local run |
-| paragraph-1000-100 | hybrid-rerank | pending local run | pending local run | pending local run | pending local run | pending local run |
-| heading-aware | vector | pending local run | pending local run | pending local run | pending local run | pending local run |
-| heading-aware | hybrid | pending local run | pending local run | pending local run | pending local run | pending local run |
-| heading-aware | hybrid-rerank | pending local run | pending local run | pending local run | pending local run | pending local run |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| paragraph-500-50 | vector | 0.276 | 0.790 | 0.613 | 0.585 | 0.476 |
+| paragraph-500-50 | hybrid | 0.496 | 0.830 | 0.791 | 0.585 | 0.512 |
+| paragraph-500-50 | hybrid-rerank | 0.663 | 0.933 | 0.964 | 0.415 | 0.464 |
+| paragraph-1000-100 | vector | 0.415 | 0.801 | 0.754 | 0.525 | 0.476 |
+| paragraph-1000-100 | hybrid | 0.471 | 0.854 | 0.815 | 0.450 | 0.500 |
+| paragraph-1000-100 | hybrid-rerank | 0.629 | 0.965 | 0.988 | 0.366 | 0.452 |
+| heading-aware | vector | 0.357 | 0.810 | 0.641 | 0.571 | 0.536 |
+| heading-aware | hybrid | 0.435 | 0.821 | 0.717 | 0.571 | 0.516 |
+| heading-aware | hybrid-rerank | 0.696 | 0.964 | 0.984 | 0.537 | 0.575 |
 
-Replace those cells with the table from `eval/results/local.md` after `npm run eval:local`.
+The figures are copied from `eval/results/local.md`.
 
 ### Offline fixture
 
